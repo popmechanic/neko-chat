@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEKO.OS Terminal</title>
+<style>
+    :root {
+        --bg-outer: #000000;
+        --bg-inner: #080808;
+        --pink: #FF1493;
+        --pink-dim: rgba(255, 20, 147, 0.2);
+        --font: 'Courier New', Courier, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+        background-color: var(--bg-outer);
+        color: var(--pink);
+        font-family: var(--font);
+        height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 2rem;
+        overflow: hidden;
+    }
+
+    .document {
+        background-color: var(--bg-inner);
+        border: 1px solid var(--pink);
+        width: 100%;
+        max-width: 1200px;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 0 30px rgba(255, 20, 147, 0.05);
+        position: relative;
+    }
+
+    .doc-header {
+        display: flex;
+        border-bottom: 1px solid var(--pink);
+        height: 120px;
+        flex-shrink: 0;
+    }
+
+    .avatar-cell {
+        width: 120px;
+        border-right: 1px solid var(--pink);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+        background: repeating-linear-gradient(45deg, var(--bg-inner), var(--bg-inner) 2px, var(--pink-dim) 2px, var(--pink-dim) 4px);
+    }
+
+    .ascii-dense {
+        background: var(--bg-inner);
+        padding: 6px;
+        font-size: 11px;
+        line-height: 1.1;
+        font-weight: bold;
+        letter-spacing: 1px;
+        position: relative;
+        z-index: 2;
+        border: 1px solid var(--pink);
+        white-space: pre;
+    }
+
+    .meta-cell {
+        flex: 1;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 15px 20px;
+        font-size: 28px;
+        font-weight: bold;
+        letter-spacing: -2px;
+    }
+
+    .bracket {
+        color: var(--pink);
+        text-shadow: 0 0 2px var(--pink-dim);
+    }
+
+    .doc-body {
+        flex: 1;
+        position: relative;
+        display: flex;
+        overflow: hidden;
+    }
+
+    .canvas-container {
+        position: absolute;
+        inset: 0;
+        background-color: var(--bg-inner);
+    }
+
+    #glcanvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+
+    .canvas-container::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(
+            0deg,
+            transparent,
+            transparent 2px,
+            rgba(0, 0, 0, 0.4) 2px,
+            rgba(0, 0, 0, 0.4) 4px
+        );
+        pointer-events: none;
+    }
+
+    .terminal {
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        width: 45%;
+        max-width: 480px;
+        height: 65%;
+        background-color: rgba(8, 8, 8, 0.95);
+        border-top: 1px solid var(--pink);
+        border-left: 1px solid var(--pink);
+        display: flex;
+        flex-direction: column;
+        z-index: 10;
+        backdrop-filter: blur(5px);
+    }
+
+    .terminal-header {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--pink);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        background: var(--pink);
+        color: var(--bg-inner);
+        font-weight: bold;
+    }
+
+    .chat-log {
+        flex: 1;
+        padding: 15px;
+        overflow-y: auto;
+        font-size: 12px;
+        line-height: 1.6;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        scrollbar-width: thin;
+        scrollbar-color: var(--pink) var(--bg-inner);
+    }
+
+    .chat-log::-webkit-scrollbar { width: 6px; }
+    .chat-log::-webkit-scrollbar-track { background: var(--bg-inner); border-left: 1px solid var(--pink); }
+    .chat-log::-webkit-scrollbar-thumb { background: var(--pink); }
+
+    .line {
+        word-break: break-word;
+        display: flex;
+        align-items: flex-start;
+    }
+
+    .prefix {
+        font-weight: bold;
+        margin-right: 12px;
+        white-space: nowrap;
+    }
+
+    .line.sys { opacity: 0.5; }
+    .line.ai { color: #FFFFFF; }
+    .line.ai .prefix { color: var(--pink); }
+    .line.user .prefix { opacity: 0.5; }
+
+    .input-area {
+        display: flex;
+        padding: 15px;
+        border-top: 1px dotted var(--pink);
+        align-items: center;
+        background: rgba(255, 20, 147, 0.03);
+    }
+
+    input[type="text"] {
+        flex: 1;
+        background: transparent;
+        border: none;
+        color: var(--pink);
+        font-family: inherit;
+        font-size: 12px;
+        outline: none;
+        caret-color: var(--pink);
+        text-transform: uppercase;
+    }
+
+    input[type="text"]::placeholder { color: var(--pink-dim); }
+
+    .typing-indicator {
+        display: none;
+        font-size: 10px;
+        opacity: 0.7;
+        margin-left: 10px;
+        animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+        0%, 100% { opacity: 0.3; }
+        50% { opacity: 1; }
+    }
+
+    @media (max-width: 800px) {
+        body { padding: 0; }
+        .document { border: none; max-width: 100%; height: 100vh; }
+        .terminal { width: 100%; max-width: none; height: 50%; border-left: none; }
+        .meta-cell { font-size: 20px; }
+        .doc-header { height: 100px; }
+        .avatar-cell { width: 100px; }
+        .ascii-dense { font-size: 9px; }
+    }
+</style>
+</head>
+<body>
+
+    <main class="document">
+        <header class="doc-header">
+            <div class="avatar-cell">
+                <pre class="ascii-dense">;;;;;;;;;;;;
+;; /\   /\ ;
+;;(  o.o  );
+;; &gt;  ^  &lt; ;
+;;;;;;;;;;;;</pre>
+            </div>
+            <div class="meta-cell">
+                <span class="bracket">( NEKO.A I )</span>
+                <span class="bracket">( CHAT.SYS )</span>
+            </div>
+        </header>
+
+        <section class="doc-body">
+            <div class="canvas-container">
+                <canvas id="glcanvas"></canvas>
+            </div>
+
+            <div class="terminal">
+                <div class="terminal-header">
+                    <span>/dev/tty.neko</span>
+                    <span id="user-bar" style="display:none;"></span>
+                    <span id="status-indicator">[STATUS: LISTENING]</span>
+                </div>
+                <div class="chat-log" id="chat-log">
+                    <div class="line sys"><span class="prefix">SYS&gt;</span> UPLINK ESTABLISHED v2.0.0</div>
+                    <div class="line sys"><span class="prefix">SYS&gt;</span> HALFTONE MATRIX RENDER: OK</div>
+                    <div class="line ai"><span class="prefix">NEKO&gt;</span> Nya. System initialized. What do you require?</div>
+                </div>
+                <div class="input-area">
+                    <span class="prefix">USR&gt;</span>
+                    <input type="text" id="user-input" autocomplete="off" placeholder="_" autofocus>
+                    <span class="typing-indicator" id="typing">PROCESSING...</span>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Setup screen (shown when credentials are missing) -->
+    <div id="setup-screen" style="display: none;">
+        <div class="setup-card">
+            <pre class="setup-ascii">;;;;;;;;;;;;
+;; /\   /\ ;
+;;(  o.o  );
+;; &gt;  ^  &lt; ;
+;;;;;;;;;;;;</pre>
+            <div id="setup-step1">
+                <div class="setup-title">[ UPLINK REQUIRED ]</div>
+                <div class="setup-text">SYS&gt; NEKO.AI REQUIRES ANTHROPIC CREDENTIALS<br>SYS&gt; SIGN IN TO ESTABLISH UPLINK</div>
+                <button class="setup-btn" id="btn-oauth-start">AUTHORIZE CONNECTION</button>
+            </div>
+            <div id="setup-step2" style="display: none;">
+                <div class="setup-title">[ PASTE AUTH CODE ]</div>
+                <div class="setup-text">SYS&gt; AUTHORIZATION GRANTED ON CLAUDE.AI<br>SYS&gt; COPY CODE AND PASTE BELOW</div>
+                <input type="text" class="setup-input" id="oauth-code" placeholder="PASTE AUTHORIZATION CODE FROM CLAUDE.AI HERE" autocomplete="off">
+                <button class="setup-btn" id="btn-oauth-exchange">ESTABLISH UPLINK</button>
+                <button class="setup-btn-secondary" id="btn-oauth-back">[ BACK ]</button>
+            </div>
+            <div id="setup-status" class="setup-status"></div>
+            <div id="setup-error" class="setup-error"></div>
+        </div>
+    </div>
+
+    <style>
+        #setup-screen {
+            position: fixed;
+            inset: 0;
+            background: var(--bg-outer);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .setup-card {
+            background: var(--bg-inner);
+            border: 1px solid var(--pink);
+            padding: 40px;
+            max-width: 420px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 0 30px rgba(255, 20, 147, 0.05);
+        }
+        .setup-ascii {
+            color: var(--pink);
+            font-size: 13px;
+            line-height: 1.2;
+            margin-bottom: 24px;
+            letter-spacing: 1px;
+        }
+        .setup-title {
+            font-size: 16px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            margin-bottom: 16px;
+            text-shadow: 0 0 4px var(--pink-dim);
+        }
+        .setup-text {
+            font-size: 11px;
+            line-height: 1.8;
+            opacity: 0.7;
+            margin-bottom: 24px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .setup-btn {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            background: var(--pink);
+            color: var(--bg-inner);
+            border: none;
+            font-family: var(--font);
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: opacity 0.2s;
+        }
+        .setup-btn:hover { opacity: 0.85; }
+        .setup-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .setup-btn-secondary {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            background: transparent;
+            color: var(--pink);
+            border: 1px solid var(--pink);
+            font-family: var(--font);
+            font-size: 11px;
+            letter-spacing: 1px;
+            cursor: pointer;
+            text-transform: uppercase;
+            margin-top: 8px;
+            transition: box-shadow 0.2s;
+        }
+        .setup-btn-secondary:hover { box-shadow: 0 0 6px var(--pink-dim); }
+        .setup-btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+        input.setup-input {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: 1px solid var(--pink);
+            color: var(--pink);
+            font-family: var(--font);
+            font-size: 12px;
+            letter-spacing: 1px;
+            margin-bottom: 12px;
+            outline: none;
+            caret-color: var(--pink);
+            box-sizing: border-box;
+            text-transform: uppercase;
+        }
+        input.setup-input:focus { border-color: var(--pink); }
+        input.setup-input::placeholder { color: var(--pink); opacity: 0.45; }
+        .setup-status {
+            font-size: 10px;
+            letter-spacing: 1px;
+            margin-top: 16px;
+            opacity: 0.6;
+            min-height: 14px;
+        }
+        .setup-error {
+            font-size: 10px;
+            letter-spacing: 1px;
+            margin-top: 8px;
+            color: #ff4444;
+            min-height: 14px;
+        }
+        #user-bar {
+            font-size: 9px;
+            font-weight: normal;
+            letter-spacing: 0.5px;
+            opacity: 0.7;
+        }
+        .sign-out-btn {
+            background: none;
+            border: none;
+            color: var(--bg-inner);
+            font-family: var(--font);
+            font-size: 9px;
+            cursor: pointer;
+            text-decoration: underline;
+            letter-spacing: 0.5px;
+            opacity: 0.7;
+            padding: 0;
+            margin-left: 6px;
+        }
+        .sign-out-btn:hover { opacity: 1; }
+    </style>
+
+    <script>
+        // === OAuth Setup ===
+        function showUserBar(user) {
+            const bar = document.getElementById('user-bar');
+            if (!bar) return;
+            const label = user?.email || user?.name || 'CONNECTED';
+            bar.textContent = label.toUpperCase();
+            const btn = document.createElement('button');
+            btn.className = 'sign-out-btn';
+            btn.textContent = '[DISCONNECT]';
+            btn.onclick = async () => {
+                await fetch('/api/logout', { method: 'POST' });
+                window.location.reload();
+            };
+            bar.appendChild(btn);
+            bar.style.display = 'inline';
+        }
+
+        (async function checkAuth() {
+            try {
+                const res = await fetch('/api/health');
+                const data = await res.json();
+                if (data.needsSetup) {
+                    document.getElementById('setup-screen').style.display = 'flex';
+                    document.querySelector('.document').style.display = 'none';
+                    initSetup();
+                } else {
+                    // Already authenticated — show user info
+                    showUserBar(data.user);
+                }
+            } catch (e) {
+                // Server not responding — show app and let chat errors surface naturally
+            }
+        })();
+
+        function initSetup() {
+            let oauthState = '';
+            const step1 = document.getElementById('setup-step1');
+            const step2 = document.getElementById('setup-step2');
+            const statusEl = document.getElementById('setup-status');
+            const errorEl = document.getElementById('setup-error');
+            const codeInput = document.getElementById('oauth-code');
+            const btnStart = document.getElementById('btn-oauth-start');
+            const btnExchange = document.getElementById('btn-oauth-exchange');
+            const btnBack = document.getElementById('btn-oauth-back');
+
+            function setStatus(msg) { statusEl.textContent = msg; }
+            function setError(msg) { errorEl.textContent = msg; }
+
+            btnStart.addEventListener('click', async () => {
+                btnStart.disabled = true;
+                setStatus('INITIALIZING UPLINK...');
+                setError('');
+                const popup = window.open('about:blank', '_blank');
+                try {
+                    const res = await fetch('/api/oauth/start');
+                    const data = await res.json();
+                    if (!res.ok) {
+                        if (popup) popup.close();
+                        setError(data.error || 'UPLINK INITIALIZATION FAILED');
+                        setStatus('');
+                        btnStart.disabled = false;
+                        return;
+                    }
+                    oauthState = data.state;
+                    if (popup) popup.location.href = data.authUrl;
+                    else window.open(data.authUrl, '_blank');
+                    step1.style.display = 'none';
+                    step2.style.display = 'block';
+                    setStatus('WAITING FOR AUTHORIZATION CODE...');
+                } catch (err) {
+                    if (popup) popup.close();
+                    setError('CONNECTION FAILURE: ' + err.message);
+                    setStatus('');
+                    btnStart.disabled = false;
+                }
+            });
+
+            btnExchange.addEventListener('click', async () => {
+                const code = codeInput.value.trim();
+                if (!code || !oauthState) return;
+                btnExchange.disabled = true;
+                codeInput.disabled = true;
+                btnBack.disabled = true;
+                setStatus('EXCHANGING CREDENTIALS...');
+                setError('');
+                try {
+                    const res = await fetch('/api/oauth/exchange', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ code, state: oauthState }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        if (data.error?.includes('expired')) {
+                            step2.style.display = 'none';
+                            step1.style.display = 'block';
+                            btnStart.disabled = false;
+                            codeInput.value = '';
+                            setError('SESSION EXPIRED. REINITIALIZE.');
+                            setStatus('');
+                        } else {
+                            setError(data.error || 'EXCHANGE FAILED');
+                            setStatus('');
+                            btnExchange.disabled = false;
+                            codeInput.disabled = false;
+                            btnBack.disabled = false;
+                        }
+                        return;
+                    }
+                    setStatus('VERIFYING UPLINK...');
+                    for (let i = 0; i < 20; i++) {
+                        await new Promise(r => setTimeout(r, 1000));
+                        try {
+                            const h = await fetch('/api/health');
+                            const hd = await h.json();
+                            if (!hd.needsSetup) {
+                                document.getElementById('setup-screen').style.display = 'none';
+                                document.querySelector('.document').style.display = 'flex';
+                                document.getElementById('user-input').focus();
+                                showUserBar(hd.user);
+                                return;
+                            }
+                        } catch {}
+                    }
+                    setError('UPLINK VERIFICATION TIMEOUT. CHECK SERVER.');
+                    setStatus('');
+                    btnExchange.disabled = false;
+                    codeInput.disabled = false;
+                    btnBack.disabled = false;
+                } catch (err) {
+                    setError('CONNECTION FAILURE: ' + err.message);
+                    setStatus('');
+                    btnExchange.disabled = false;
+                    codeInput.disabled = false;
+                    btnBack.disabled = false;
+                }
+            });
+
+            codeInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') btnExchange.click();
+            });
+
+            btnBack.addEventListener('click', () => {
+                step2.style.display = 'none';
+                step1.style.display = 'block';
+                btnStart.disabled = false;
+                codeInput.value = '';
+                setStatus('');
+                setError('');
+            });
+        }
+    </script>
+
+    <script>
+        // === WebGL halftone shader ===
+        const canvas = document.getElementById('glcanvas');
+        const gl = canvas.getContext('webgl', { preserveDrawingBuffer: false });
+
+        const vsSource = `
+            attribute vec2 a_position;
+            void main() {
+                gl_Position = vec4(a_position, 0.0, 1.0);
+            }
+        `;
+
+        const fsSource = `
+            precision highp float;
+            uniform vec2 u_resolution;
+            uniform float u_time;
+            uniform vec2 u_mouse;
+
+            void main() {
+                vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+                uv.x *= u_resolution.x / u_resolution.y;
+
+                vec2 mouse = u_mouse;
+                mouse.x *= u_resolution.x / u_resolution.y;
+
+                float distToMouse = length(uv - mouse);
+
+                float scale = 65.0;
+                vec2 st = uv * scale;
+                float t = u_time * 0.6;
+
+                vec2 distortedSt = st;
+                float pull = exp(-distToMouse * 4.0) * 3.0;
+                distortedSt += normalize(uv - mouse + 0.001) * pull * sin(t * 2.0);
+
+                float val = sin(distortedSt.x) + sin(distortedSt.y);
+                float threshold = 0.2 + sin(st.x * 0.05 + t) * 0.4 + cos(st.y * 0.05 - t) * 0.4;
+                float fill = step(threshold, val);
+
+                vec3 bg = vec3(0.03, 0.03, 0.03);
+                vec3 fg = vec3(1.0, 0.08, 0.57);
+                vec3 color = mix(bg, fg, fill);
+
+                gl_FragColor = vec4(color, 1.0);
+            }
+        `;
+
+        function compileShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error(gl.getShaderInfoLog(shader));
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const program = gl.createProgram();
+        gl.attachShader(program, compileShader(gl, gl.VERTEX_SHADER, vsSource));
+        gl.attachShader(program, compileShader(gl, gl.FRAGMENT_SHADER, fsSource));
+        gl.linkProgram(program);
+        gl.useProgram(program);
+
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+        const posLoc = gl.getAttribLocation(program, "a_position");
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        const resLoc = gl.getUniformLocation(program, "u_resolution");
+        const timeLoc = gl.getUniformLocation(program, "u_time");
+        const mouseLoc = gl.getUniformLocation(program, "u_mouse");
+
+        let targetMouseX = 0.5, targetMouseY = 0.5;
+        let currentMouseX = 0.5, currentMouseY = 0.5;
+
+        document.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            targetMouseX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            targetMouseY = Math.max(0, Math.min(1, 1.0 - (e.clientY - rect.top) / rect.height));
+        });
+
+        function resize() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            gl.uniform2f(resLoc, canvas.width, canvas.height);
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function render(time) {
+            currentMouseX += (targetMouseX - currentMouseX) * 0.05;
+            currentMouseY += (targetMouseY - currentMouseY) * 0.05;
+            gl.uniform1f(timeLoc, time * 0.001);
+            gl.uniform2f(mouseLoc, currentMouseX, currentMouseY);
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+            requestAnimationFrame(render);
+        }
+        requestAnimationFrame(render);
+
+        // === Chat system (wired to claude -p backend) ===
+        const inputField = document.getElementById('user-input');
+        const chatLog = document.getElementById('chat-log');
+        const typingIndicator = document.getElementById('typing');
+        const statusIndicator = document.getElementById('status-indicator');
+
+        let streaming = false;
+
+        function escapeHtml(s) {
+            const d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        function appendMessage(prefix, text, type) {
+            const line = document.createElement('div');
+            line.className = `line ${type}`;
+
+            const prefixSpan = document.createElement('span');
+            prefixSpan.className = 'prefix';
+            prefixSpan.textContent = prefix;
+
+            const textSpan = document.createElement('span');
+            textSpan.textContent = text.toUpperCase();
+
+            line.appendChild(prefixSpan);
+            line.appendChild(textSpan);
+
+            chatLog.appendChild(line);
+            chatLog.scrollTop = chatLog.scrollHeight;
+            return line;
+        }
+
+        inputField.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter' && this.value.trim() !== '' && !streaming) {
+                send(this.value.trim());
+                this.value = '';
+            }
+        });
+
+        async function send(msg) {
+            streaming = true;
+            inputField.disabled = true;
+            typingIndicator.style.display = 'block';
+            statusIndicator.textContent = '[STATUS: PROCESSING]';
+
+            appendMessage('USR>', msg, 'user');
+
+            let nekoLine = null;
+            let nekoText = '';
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: msg })
+                });
+
+                if (response.status === 401) {
+                    typingIndicator.style.display = 'none';
+                    appendMessage('SYS>', 'SESSION EXPIRED. RECONNECTING...', 'sys');
+                    streaming = false;
+                    inputField.disabled = false;
+                    statusIndicator.textContent = '[STATUS: LISTENING]';
+                    document.getElementById('setup-screen').style.display = 'flex';
+                    document.querySelector('.document').style.display = 'none';
+                    initSetup();
+                    return;
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n\n');
+                    buffer = lines.pop();
+
+                    for (const line of lines) {
+                        if (!line.startsWith('data: ')) continue;
+                        try {
+                            const data = JSON.parse(line.slice(6));
+
+                            if (data.type === 'token') {
+                                typingIndicator.style.display = 'none';
+                                if (!nekoLine) {
+                                    nekoLine = appendMessage('NEKO>', '', 'ai');
+                                }
+                                nekoText += data.text;
+                                nekoLine.querySelector('span:last-child').textContent = nekoText.toUpperCase();
+                                chatLog.scrollTop = chatLog.scrollHeight;
+                            } else if (data.type === 'error') {
+                                typingIndicator.style.display = 'none';
+                                appendMessage('SYS>', 'ERROR: ' + data.message, 'sys');
+                            }
+                        } catch {}
+                    }
+                }
+
+                if (!nekoLine) {
+                    typingIndicator.style.display = 'none';
+                    appendMessage('SYS>', 'NO RESPONSE RECEIVED. RETRY.', 'sys');
+                }
+            } catch (err) {
+                typingIndicator.style.display = 'none';
+                appendMessage('SYS>', 'CONNECTION FAILURE: ' + err.message, 'sys');
+            }
+
+            streaming = false;
+            inputField.disabled = false;
+            statusIndicator.textContent = '[STATUS: LISTENING]';
+            inputField.focus();
+        }
+
+        // Click terminal to focus input
+        document.querySelector('.terminal').addEventListener('click', () => {
+            inputField.focus();
+        });
+    </script>
+
+</body>
+</html>
